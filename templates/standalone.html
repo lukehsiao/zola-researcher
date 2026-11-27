@@ -1,0 +1,27 @@
+{% extends "index.html" %}
+
+{% block title -%}
+{%- set title = page.title ~ " | " ~ config.title -%}
+{%- endblock title %}
+{% block perm -%}
+{%- set perm = page.permalink -%}
+{%- endblock perm %}
+
+{% block desc -%}
+{%- set desc = page.description -%}
+{%- endblock desc %}
+
+{% block content %}
+<article>
+  <header class="post__header">
+    <h1 class="post__title">
+      {{ page.title }}
+    </h1>
+    <em>{{ page.description }}</em>
+  </header>
+  {% include "partials/toc.html" %}
+  <div>
+    {{ page.content | safe }}
+  </div>
+</article>
+{% endblock content %}

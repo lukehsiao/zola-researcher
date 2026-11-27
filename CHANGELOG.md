@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A `standalone.html` template for standalone pages, rendering a title, description subtitle, optional table of contents, and body without a post byline, `BlogPosting` microdata, or a webring block. Both `page.html` and `standalone.html` share one three-level table-of-contents partial (`templates/partials/toc.html`) carrying `data-pagefind-ignore`.
+- A `Justfile` with `update-katex` and `update-justif` recipes to refresh the theme's vendored static assets.
 - Optional [Pagefind](https://pagefind.app/) site search, behind `search_enable`. A magnifier button in the navbar, `Ctrl`/`Cmd`+`K`, or `/` opens Pagefind's `<pagefind-modal>` over the blurred page, themed with the Flexoki palette through its `--pf-*` properties. The component bundle is fetched on the first search, so a visitor who never searches pays nothing for it. Search needs a `pagefind --site public` run after `zola build`, which also means a build command change on hosts that build for you; see the README.
 - A `main_attrs` block in `index.html`, which `section.html` and `404.html` override to keep themselves out of the search index.
 - `$blue-2`, the accent pair inverted: Flexoki's 400 step on paper and its 600 step on black. The search icon uses it so it does not read as the loudest thing in the navbar.
@@ -24,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Printed images shrink to fit the column. Before, only images inside a figure had a width cap, so a wide image anywhere else would run past the right margin.
 
 ### Fixed
+- `404.html` clears the `open_graph` and `twitter` blocks, so error pages no longer emit social metadata pointing at the site root.
 - Printing a post from Firefox or another Gecko browser no longer leaves a wide gap after the published and updated dates in the metadata line. The print reset styled `::first-letter`, which made Gecko widen each item that holds a `<time>`. The reset no longer targets `::first-letter` or `::first-line`.
 - Justified prose no longer clips at the right edge when printed from a wide Chrome, Brave, or Edge window. With `justif_enable`, the content column prints at a fixed 6.25in measure, which fits US Letter and A4 inside the 1in page margins. While the print dialog is open, the page resizes to that measure and justif re-justifies for it; closing the dialog restores the screen layout.
 - Printed code blocks no longer jump whole to the next page and leave a large gap, or a fully blank page in Chromium. A code block that is taller than a page no longer has a line cut in half at the page edge. The print styles now lay out the `<code>` inside a `<pre>` as a block, so it breaks between lines.

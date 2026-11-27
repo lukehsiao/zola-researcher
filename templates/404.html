@@ -9,6 +9,10 @@
 {% block desc -%}
 {%- set desc = "Page not found." -%}
 {%- endblock desc %}
+{# Error pages have no canonical URL. Omit social metadata so they do not
+   advertise the site root as their preview. #}
+{% block open_graph %}{% endblock open_graph %}
+{% block twitter %}{% endblock twitter %}
 {% block main_attrs %}{% endblock main_attrs %}
 
 {% block content %}
