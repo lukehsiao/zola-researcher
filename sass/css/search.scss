@@ -101,11 +101,60 @@ pagefind-modal {
   --pf-error-text: #{$red};
   --pf-error-text-secondary: #{$red};
   --pf-font: var(--font-body);
-  --pf-border-radius: 0.5rem;
+  --pf-border-radius: #{$radius-md};
   /* The page's own measure, so a result reads at the width of the prose it
      came from. */
   --pf-modal-max-width: #{$max-width};
   --pf-modal-backdrop: #{light-dark(rgba(16, 15, 15, 0.5), rgba(16, 15, 15, 0.7))};
+
+  /* Pagefind injects its stylesheet after main.css using (3, 1, 1) specificity.
+     corner-shape needs no override because Pagefind does not set it. Hardcoded
+     border-radius rules inside the modal need !important to stay concentric
+     with the 16px modal padding and the inner --pf-border-radius cards. */
+  @supports (corner-shape: squircle) {
+    --pf-border-radius: #{$radius-md * $squircle-scale};
+
+    dialog.pf-modal,
+    .pf-input,
+    .pf-input-clear,
+    .pf-result-card,
+    .pf-heading-chip,
+    .pf-modal-close,
+    .pf-key,
+    .pf-modal-footer-key,
+    .pf-keyboard-key,
+    .pf-error,
+    .pf-filter-pane {
+      corner-shape: squircle;
+    }
+
+    /* Keep Pagefind's full-bleed mobile modal square at max-width: 640px. */
+    @media (min-width: 641px) {
+      dialog.pf-modal {
+        /* Concentric with 16px header padding plus 0.875rem inner cards. */
+        border-radius: 1.5rem !important;
+      }
+    }
+
+    .pf-heading-chip {
+      /* One step tighter than top-level result cards so nested hits read lighter. */
+      border-radius: 0.7rem !important;
+    }
+
+    .pf-input-clear {
+      border-radius: 0.5rem !important;
+    }
+
+    .pf-modal-close {
+      border-radius: #{$radius-md * $squircle-scale} !important;
+    }
+
+    .pf-key,
+    .pf-modal-footer-key,
+    .pf-keyboard-key {
+      border-radius: 0.35rem !important;
+    }
+  }
 }
 
 /*

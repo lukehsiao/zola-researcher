@@ -1,3 +1,5 @@
+@import "vars";
+
 .content {
   img {
     text-align: center;
@@ -11,6 +13,15 @@
     display: block;
     width: auto;
     height: auto;
+  }
+
+  /* Transparent vector diagrams (such as D2) keep their own bounds untouched. */
+  figure:not(.d2) img {
+    @include squircle($radius-md);
+  }
+
+  .youtube {
+    @include squircle($radius-md);
   }
 
   figure figcaption {

@@ -47,7 +47,7 @@
 		position: relative;
 		margin: 0 0 0 15px;
 		float: right;
-		border-radius: 50%;
+		@include squircle(50%, 50%);
 
 		p & {
 			padding: 0;

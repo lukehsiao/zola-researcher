@@ -41,3 +41,30 @@ $print-line-height: 1.2;
 /* With $print-margin on each side, US Letter leaves 6.5in and A4 leaves
  * 6.27in. This measure fits both. */
 $print-measure: 6.25in;
+
+/* A squircle (superellipse exponent 4) meets its diagonal at 1 - 2^(-1/4) of
+ * the radius, versus 1 - 2^(-1/2) for a circle. Scaling by 1.75 keeps the
+ * visual corner inset close to the circular fallback while making the G2 curve
+ * clear. */
+$squircle-scale: 1.75;
+$radius-sm: 0.3rem;
+$radius-md: 0.5rem;
+
+/* Applies circular border-radius everywhere and upgrades to a continuous G2
+ * squircle where supported. Pass $squircle when a shape's radius should not
+ * scale, such as 50% avatars or 999rem pills. */
+@mixin squircle($radius, $squircle: null) {
+  border-radius: $radius;
+
+  @supports (corner-shape: squircle) {
+    corner-shape: squircle;
+
+    @if $squircle != null {
+      @if $squircle != $radius {
+        border-radius: $squircle;
+      }
+    } @else {
+      border-radius: $radius * $squircle-scale;
+    }
+  }
+}

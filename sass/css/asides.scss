@@ -21,8 +21,9 @@ $asides: (
 .aside {
   position: relative;
   margin: 1rem 0;
-  border-radius: .2rem;
-  overflow: visible;
+  @include squircle($radius-sm);
+  /* Clips the left accent stripe to the outer corner curve. */
+  overflow: hidden;
   color: $tx;
   background: var(--aside-bg);
 
@@ -63,8 +64,6 @@ $asides: (
     top: 0;
     bottom: 0;
     width: .2rem;
-    border-top-left-radius: .5rem;
-    border-bottom-left-radius: .5rem;
     background: var(--aside-stripe);
   }
 }

@@ -27,7 +27,7 @@ code {
 
 code:not(table code):not(pre code) {
   display: inline;
-  border-radius: 0.3rem;
+  @include squircle($radius-sm);
   border: 1px solid;
   padding: 0px 5px;
   border-color: $tx-3;
@@ -37,7 +37,7 @@ code:not(table code):not(pre code) {
 pre {
   padding: 1rem;
   overflow: auto;
-  border-radius: 0.5rem;
+  @include squircle($radius-md);
 }
 
 .post__title {
@@ -99,7 +99,7 @@ a:hover {
 }
 
 .toc {
-  border-radius: 0.5rem;
+  @include squircle($radius-md);
   border: 1px solid $ui-2;
   padding: 1rem 1.5rem;
   margin: 1rem 0rem;
@@ -160,7 +160,7 @@ a:hover {
 }
 
 .button {
-  border-radius: 999rem;
+  @include squircle(999rem, 999rem);
   border-style: solid;
   border-width: 1px;
   text-align: center;
