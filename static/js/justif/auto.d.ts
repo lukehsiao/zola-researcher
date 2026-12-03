@@ -15,6 +15,15 @@ interface ExpansionOptions {
     /** Quantization step as a fraction (0.005 → 0.5% increments). */
     step: number;
 }
+/**
+ * Splits a word into syllable pieces that join back to it. It is handed the
+ * word lowercased (Unicode's default mapping), unless it sets `foldsCase`:
+ * then it gets the word as written and does its own, language-aware, case
+ * folding, as the bundled hyphenators do.
+ */
+type Hyphenate = ((word: string) => readonly string[]) & {
+    readonly foldsCase?: boolean;
+};
 interface TrackingOptions {
     /** Max letterfit opening as a fraction of the line's set width. */
     max: number;
@@ -50,11 +59,32 @@ type HangingPunctuationMode = false | "none" | "line-end-only" | "first-line-and
  * `tracking` are both core-off, public-on for that reason.
  */
 
+/**
+ * Every field is optional, and no value makes `justify()` throw: one it cannot
+ * use is replaced, never trusted, by one policy throughout.
+ *
+ * - A value of the wrong type (`null`, a string where a number belongs, an
+ *   unknown `hangingPunctuation` mode) or `NaN` takes that option's default.
+ *   For `expansion`, `spacing` and `tracking` this holds per field, and a
+ *   group that is not an object counts as left out.
+ * - A number outside its range is clamped into it: fractions (`lastLineMinWidth`,
+ *   `lastLineFit`, `spacing.shrink`, `spacing.pull`, `spacing.boundaryShrink`,
+ *   `tracking.shrink`) to 0–1; `spacing.stretch`, `tracking.max` and
+ *   `emergencyStretch` to at least 0; `expansion.max` to 0–1 and
+ *   `expansion.shrink` to 0–0.5 (font-stretch spans 50%–200%);
+ *   `expansion.step` to 0 (continuous) or 0.001–1; `hyphenPenalty` and
+ *   `exHyphenPenalty` to ±10000, TeX's infinite penalty.
+ * - An infinity with no bound to clamp it to takes the default, except for
+ *   `tolerance` and `pretolerance`, where it is a ceiling that never binds
+ *   (or, negative, skips the hyphen-free pass).
+ */
 interface JustifyOptions {
     /** Word splitter, e.g. `hyphenateEnUS` from "justif/hyphenate/en-us".
      * Never called for RTL paragraphs (Arabic joining makes fragment
-     * measurement invalid; Hebrew convention breaks without hyphens). */
-    hyphenate?: (word: string) => readonly string[];
+     * measurement invalid; Hebrew convention breaks without hyphens).
+     * Called with each word lowercased, unless the function sets `foldsCase`
+     * (see `Hyphenate`). */
+    hyphenate?: Hyphenate;
     tolerance?: number;
     pretolerance?: number;
     hyphenPenalty?: number;
@@ -265,8 +295,9 @@ type LayoutOptions = Pick<JustifyOptions, "hangingPunctuation" | "protrusion" | 
  * with Knuth-Plass optimal line breaking, character protrusion (optical
  * margin alignment, per-font via measured glyph geometry), font expansion
  * on variable fonts with a wdth axis, and optional letterfit tracking
- * (Bringhurst's ±3%). Resize re-runs arithmetic only; `destroy()` restores
- * the original DOM.
+ * (Bringhurst's ±3%). A resize re-breaks and re-renders from the scan already
+ * taken, then re-measures each line's correction; `destroy()` restores the
+ * original DOM.
  */
 
 interface JustifyController {
@@ -279,9 +310,12 @@ interface JustifyController {
      */
     readonly ready: Promise<void>;
     /**
-     * Re-measure with the currently loaded font files and re-layout (also runs
-     * automatically when webfonts finish loading). The original scan is reused, so
-     * CSS changes need `rescan()` and content changes a fresh controller.
+     * Re-measure with the currently loaded font files and re-layout. The same
+     * happens automatically when webfonts finish loading, and when a later
+     * layout (a resize, `rescan()`, `applyLayoutOptions()`) finds that the fonts
+     * now measure differently, as when an engine switches the system fallback
+     * it draws a script with. The original scan is reused, so CSS changes need
+     * `rescan()` and content changes a fresh controller.
      */
     refresh(): void;
     /**
@@ -293,14 +327,17 @@ interface JustifyController {
      * Returns the paragraphs it re-read. Ones whose styling is unchanged are left
      * strictly alone, so calling this on every suspicion is cheap: the check is one
      * computed-style read each. Paragraphs previously DECLINED are retried on the
-     * same terms, since a style change is exactly what can make one eligible.
+     * same terms, since a style change is exactly what can make one eligible;
+     * so is one declined while an image was still sizing an atomic box, once
+     * that image has settled (which the controller also does by itself).
      *
      * `targets` narrows the work to some of this controller's paragraphs; omitted,
      * it considers all of them. Paragraphs released by `unjustify()` stay released.
      *
-     * A re-read paragraph is restored to its author DOM and enhanced again, so —
-     * unlike `refresh()` — a selection or caret inside one does not survive. Text
-     * `content` changes are still out of scope: what gets re-read is the CSS.
+     * A re-read paragraph is restored to its author DOM and enhanced again, so a
+     * selection, caret or focus inside one does not survive. (`refresh()` and a
+     * resize re-render in place, and put focus and a single-range selection back.)
+     * Text `content` changes are still out of scope: what gets re-read is the CSS.
      */
     rescan(targets?: Iterable<Element>): readonly HTMLElement[];
     /**
@@ -317,7 +354,11 @@ interface JustifyController {
      * needs a fresh controller.
      */
     applyLayoutOptions(config: LayoutOptions): void;
-    /** Restore the original DOM and disconnect observers. */
+    /**
+     * Restore the original DOM and disconnect observers. A style attribute
+     * nothing else has touched comes back exactly as written; one edited since
+     * the enhancement keeps those edits, losing only justif's declarations.
+     */
     destroy(): void;
     readonly paragraphs: readonly HTMLElement[];
     /**
@@ -354,13 +395,14 @@ declare function unjustify(targets: Element | Iterable<Element>): void;
  * adding the script never changes the alignment of anything.
  *
  * Hyphenation follows the page's declared languages: en-US is inlined
- * (English or unlabeled content costs no extra request), and content whose
- * nearest `lang` attribute matches one of the other bundled languages
- * loads that pattern module on demand — a sibling file on the same CDN,
- * one small request per distinct language. Languages we don't bundle (and
- * failed loads, e.g. when only this one file was copied to a static host)
- * justify with spacing only: wrong-language hyphenation is worse than
- * none. For full control use the API: `import { justify } from "justif"`.
+ * (American or generic English, and unlabeled content, cost no extra
+ * request), and content whose nearest `lang` attribute matches one of the
+ * other bundled languages loads that pattern module on demand — a sibling
+ * file on the same CDN, one small request per distinct language. Languages
+ * we don't bundle, an explicitly empty `lang` (HTML's "unknown"), and failed
+ * loads (e.g. when only this one file was copied to a static host) justify
+ * with spacing only: wrong-language hyphenation is worse than none. For
+ * full control use the API: `import { justify } from "justif"`.
  *
  * Typography is configured with `--justif-*` custom properties on the
  * paragraphs, because that is where element-scoped settings belong: the cascade
@@ -382,12 +424,13 @@ declare function unjustify(targets: Element | Iterable<Element>): void;
  * Controllers are exposed at `window.justif.controllers` (with `justify`
  * and `unjustify`) as an escape hatch for debugging or teardown, and
  * `window.justif.booted` settles once every group's fonts settled and its
- * layout converged. FULL teardown must await `booted` first: language
- * groups whose patterns load on demand may not have pushed their final
- * controller yet (tearing down an interim-committed group by any route —
- * destroy(), unjustify(), a manual restore — cancels its pending
- * upgrade, but a group that committed no interim has nothing to tear
- * down until its pattern module lands).
+ * layout converged. `window.justif.destroy()` is the complete teardown, at
+ * any time. A teardown through the controllers instead must await `booted`
+ * first: language groups whose patterns load on demand may not have pushed
+ * their final controller yet (tearing down an interim-committed group by
+ * any route — destroy(), unjustify(), a manual restore — cancels its
+ * pending upgrade, but a group that committed no interim has nothing to
+ * tear down until its pattern module lands).
  */
 
 declare global {
@@ -398,20 +441,35 @@ declare global {
             controllers: ReturnType<typeof justify>[];
             /** Settles once every group's fonts have settled and its layout
              * converged. The text is justified earlier — as soon as every
-             * group has committed against the fonts rendering at that moment. */
+             * group has committed against the fonts rendering at that moment.
+             * Never rejects: a boot that fails is reported on the console and
+             * resolves this over whatever it had started. */
             booted: Promise<void>;
             /**
-             * Re-read the `--justif-*` configuration and bring controllers into line
-             * with it. Configuration changes normally apply on their own; this is the
-             * explicit path for the cases the watcher cannot see — an engine without
-             * `@property`, or a paragraph carrying the author's own `transition`
-             * declaration, which is never replaced.
+             * Re-read the `--justif-*` configuration and the standard CSS each
+             * paragraph's layout depends on, and bring controllers into line with
+             * both. Changes normally apply on their own; this is the explicit path
+             * for the ones the watcher cannot see: any change on an engine without
+             * `@property` or `transition-behavior: allow-discrete`, a `--justif-*`
+             * change on a paragraph carrying the author's own `transition`
+             * declaration (which is never replaced), and a standard-property change
+             * that reaches the page by none of the routes auto-watch.ts listens on.
              *
-             * Resolves once the affected controllers have settled. `booted` keeps its
+             * Resolves once the affected controllers have settled, a group still
+             * waiting for its pattern module included. `booted` keeps its
              * original meaning and does not re-arm: on a page whose configuration
              * changes periodically it would never settle.
              */
             reconfigure: () => Promise<void>;
+            /**
+             * Stop the drop-in for good: destroy every controller, stop watching the
+             * CSS (removing the watcher's listeners, stylesheets, and attributes),
+             * cancel a pattern module still in flight, and settle `booted`. Callable
+             * at any time, before the boot included; later calls, and later
+             * `reconfigure()` calls, do nothing. `controllers` is left empty.
+             */
+            destroy: () => void;
         };
     }
 }
+export {  };

@@ -1,5 +1,5 @@
-import { H as HangingPunctuationMode, k as ProtrusionTable, E as ExpansionOptions, T as TrackingOptions } from './protrusion-fonts-CFYliB0d.js';
-export { d as Line, n as composeProtrusion, q as fontProtrusion, s as hangingCharacters, t as hangingPunctuation, u as kinsokuNotAtLineEnd, v as kinsokuNotAtLineStart, w as latinProtrusion } from './protrusion-fonts-CFYliB0d.js';
+import { H as HangingPunctuationMode, g as Hyphenate, l as ProtrusionTable, E as ExpansionOptions, T as TrackingOptions } from './protrusion-fonts-VktqYSp2.js';
+export { d as Line, o as composeProtrusion, r as fontProtrusion, t as hangingCharacters, u as hangingPunctuation, v as kinsokuNotAtLineEnd, w as kinsokuNotAtLineStart, x as latinProtrusion } from './protrusion-fonts-VktqYSp2.js';
 
 /**
  * The public option surface, and what it resolves to.
@@ -20,11 +20,32 @@ export { d as Line, n as composeProtrusion, q as fontProtrusion, s as hangingCha
  * `tracking` are both core-off, public-on for that reason.
  */
 
+/**
+ * Every field is optional, and no value makes `justify()` throw: one it cannot
+ * use is replaced, never trusted, by one policy throughout.
+ *
+ * - A value of the wrong type (`null`, a string where a number belongs, an
+ *   unknown `hangingPunctuation` mode) or `NaN` takes that option's default.
+ *   For `expansion`, `spacing` and `tracking` this holds per field, and a
+ *   group that is not an object counts as left out.
+ * - A number outside its range is clamped into it: fractions (`lastLineMinWidth`,
+ *   `lastLineFit`, `spacing.shrink`, `spacing.pull`, `spacing.boundaryShrink`,
+ *   `tracking.shrink`) to 0–1; `spacing.stretch`, `tracking.max` and
+ *   `emergencyStretch` to at least 0; `expansion.max` to 0–1 and
+ *   `expansion.shrink` to 0–0.5 (font-stretch spans 50%–200%);
+ *   `expansion.step` to 0 (continuous) or 0.001–1; `hyphenPenalty` and
+ *   `exHyphenPenalty` to ±10000, TeX's infinite penalty.
+ * - An infinity with no bound to clamp it to takes the default, except for
+ *   `tolerance` and `pretolerance`, where it is a ceiling that never binds
+ *   (or, negative, skips the hyphen-free pass).
+ */
 interface JustifyOptions {
     /** Word splitter, e.g. `hyphenateEnUS` from "justif/hyphenate/en-us".
      * Never called for RTL paragraphs (Arabic joining makes fragment
-     * measurement invalid; Hebrew convention breaks without hyphens). */
-    hyphenate?: (word: string) => readonly string[];
+     * measurement invalid; Hebrew convention breaks without hyphens).
+     * Called with each word lowercased, unless the function sets `foldsCase`
+     * (see `Hyphenate`). */
+    hyphenate?: Hyphenate;
     tolerance?: number;
     pretolerance?: number;
     hyphenPenalty?: number;
@@ -240,14 +261,14 @@ type LayoutOptions = Pick<JustifyOptions, "hangingPunctuation" | "protrusion" | 
 declare const layoutDefaults: Readonly<{
     hangingPunctuation: "line-end-only";
     protrusion: true;
-    expansion: ExpansionOptions;
-    tracking: TrackingOptions;
-    spacing: {
-        stretch: number;
+    expansion: Readonly<ExpansionOptions>;
+    tracking: Readonly<TrackingOptions>;
+    spacing: Readonly<{
+        stretch: 0.5;
         shrink: number;
-        pull: number;
-        boundaryShrink: number;
-    };
+        pull: 0.7;
+        boundaryShrink: 0;
+    }>;
     lastLineMinWidth: 0.33;
     lastLineFit: 0;
 }>;
@@ -259,8 +280,9 @@ declare const layoutDefaults: Readonly<{
  * with Knuth-Plass optimal line breaking, character protrusion (optical
  * margin alignment, per-font via measured glyph geometry), font expansion
  * on variable fonts with a wdth axis, and optional letterfit tracking
- * (Bringhurst's ±3%). Resize re-runs arithmetic only; `destroy()` restores
- * the original DOM.
+ * (Bringhurst's ±3%). A resize re-breaks and re-renders from the scan already
+ * taken, then re-measures each line's correction; `destroy()` restores the
+ * original DOM.
  */
 
 interface JustifyController {
@@ -273,9 +295,12 @@ interface JustifyController {
      */
     readonly ready: Promise<void>;
     /**
-     * Re-measure with the currently loaded font files and re-layout (also runs
-     * automatically when webfonts finish loading). The original scan is reused, so
-     * CSS changes need `rescan()` and content changes a fresh controller.
+     * Re-measure with the currently loaded font files and re-layout. The same
+     * happens automatically when webfonts finish loading, and when a later
+     * layout (a resize, `rescan()`, `applyLayoutOptions()`) finds that the fonts
+     * now measure differently, as when an engine switches the system fallback
+     * it draws a script with. The original scan is reused, so CSS changes need
+     * `rescan()` and content changes a fresh controller.
      */
     refresh(): void;
     /**
@@ -287,14 +312,17 @@ interface JustifyController {
      * Returns the paragraphs it re-read. Ones whose styling is unchanged are left
      * strictly alone, so calling this on every suspicion is cheap: the check is one
      * computed-style read each. Paragraphs previously DECLINED are retried on the
-     * same terms, since a style change is exactly what can make one eligible.
+     * same terms, since a style change is exactly what can make one eligible;
+     * so is one declined while an image was still sizing an atomic box, once
+     * that image has settled (which the controller also does by itself).
      *
      * `targets` narrows the work to some of this controller's paragraphs; omitted,
      * it considers all of them. Paragraphs released by `unjustify()` stay released.
      *
-     * A re-read paragraph is restored to its author DOM and enhanced again, so —
-     * unlike `refresh()` — a selection or caret inside one does not survive. Text
-     * `content` changes are still out of scope: what gets re-read is the CSS.
+     * A re-read paragraph is restored to its author DOM and enhanced again, so a
+     * selection, caret or focus inside one does not survive. (`refresh()` and a
+     * resize re-render in place, and put focus and a single-range selection back.)
+     * Text `content` changes are still out of scope: what gets re-read is the CSS.
      */
     rescan(targets?: Iterable<Element>): readonly HTMLElement[];
     /**
@@ -311,7 +339,11 @@ interface JustifyController {
      * needs a fresh controller.
      */
     applyLayoutOptions(config: LayoutOptions): void;
-    /** Restore the original DOM and disconnect observers. */
+    /**
+     * Restore the original DOM and disconnect observers. A style attribute
+     * nothing else has touched comes back exactly as written; one edited since
+     * the enhancement keeps those edits, losing only justif's declarations.
+     */
     destroy(): void;
     readonly paragraphs: readonly HTMLElement[];
     /**

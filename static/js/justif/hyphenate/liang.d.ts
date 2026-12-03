@@ -19,12 +19,38 @@ interface PatternData {
      * otherwise interchangeable, and `tools/gen-hyphenation.mjs` produces it.
      */
     packed?: string;
-    /** Space-separated exception words with hyphens at the break points. */
+    /**
+     * Space-separated exception words with hyphens at the break points.
+     * Entries are case-folded on load exactly as looked-up words are, so
+     * "Arm-strong" applies to "armstrong", "Armstrong" and "ARMSTRONG".
+     */
     exceptions?: string;
     /** Minimum letters before the first / after the last break. */
     leftmin?: number;
     rightmin?: number;
+    /**
+     * BCP 47 tag of the language whose case rules fold words (and exception
+     * entries) to the lowercase the patterns are written in. Only languages
+     * whose lowercasing differs from Unicode's default need it: under "tr", `I`
+     * folds to dotless `ı` and `İ` to `i`, where the default gives `i` and
+     * `i` + U+0307. Omitted, words fold with the default mapping.
+     */
+    locale?: string;
 }
-declare function createHyphenator(data: PatternData): (word: string) => string[];
+/**
+ * A word splitter built by `createHyphenator`. It takes a word in any case
+ * and returns fragments of the word exactly as given, which join back to it.
+ */
+interface Hyphenator {
+    (word: string): string[];
+    /**
+     * Tells the item builder to pass words as written rather than lowercased,
+     * since this splitter folds case itself, with its language's rules: a
+     * word lowercased by the default mapping has already lost the distinction
+     * between Turkish `I` and `İ`.
+     */
+    readonly foldsCase: true;
+}
+declare function createHyphenator(data: PatternData): Hyphenator;
 
-export { type PatternData, createHyphenator };
+export { type Hyphenator, type PatternData, createHyphenator };

@@ -1,5 +1,5 @@
-import { I as Item, R as RunText, a as RunMetrics, B as BuildOptions, M as Measure, P as ParagraphItems, L as LineWidths, b as BreakOptions, c as BreakResult, d as Line } from './protrusion-fonts-CFYliB0d.js';
-export { e as Box, C as CJK_CHAR, E as ExpansionOptions, G as Glue, f as GlueSpec, H as HangingPunctuationMode, g as InlineEdge, h as ItemType, i as Penalty, j as ProtrusionCodes, k as ProtrusionTable, T as TrackingOptions, l as caseTransformedText, m as cjkBreakAllowed, n as composeProtrusion, o as defaultBreakOptions, p as defaultBuildOptions, q as fontProtrusion, r as graphemes, s as hangingCharacters, t as hangingPunctuation, u as kinsokuNotAtLineEnd, v as kinsokuNotAtLineStart, w as latinProtrusion, x as lineWidthAt, y as protrusionCodes } from './protrusion-fonts-CFYliB0d.js';
+import { R as RunText, a as RunMetrics, B as BuildOptions, M as Measure, P as ParagraphItems, I as Item, L as LineWidths, b as BreakOptions, c as BreakResult, d as Line } from './protrusion-fonts-VktqYSp2.js';
+export { e as Box, C as CJK_CHAR, E as ExpansionOptions, G as Glue, f as GlueSpec, H as HangingPunctuationMode, g as Hyphenate, h as InlineEdge, i as ItemType, j as Penalty, k as ProtrusionCodes, l as ProtrusionTable, T as TrackingOptions, m as caseTransformedText, n as cjkBreakAllowed, o as composeProtrusion, p as defaultBreakOptions, q as defaultBuildOptions, r as fontProtrusion, s as graphemes, t as hangingCharacters, u as hangingPunctuation, v as kinsokuNotAtLineEnd, w as kinsokuNotAtLineStart, x as latinProtrusion, y as lineWidthAt, z as protrusionCodes } from './protrusion-fonts-VktqYSp2.js';
 
 /**
  * TeX-exact badness and demerits arithmetic (TeX: The Program §108, §834,
@@ -70,6 +70,15 @@ declare function demerits(linePenalty: number, b: number, p: number): number;
 declare function demeritsUncapped(linePenalty: number, b: number, p: number): number;
 
 /**
+ * Flattens a paragraph's styled runs into the Knuth-Plass item stream.
+ * Whitespace is collapsed; words become boxes measured whole (kerning-safe),
+ * spaces become glue from the run's space spec, and break opportunities
+ * (soft hyphens, hyphenator output, dashes) become penalties.
+ * Ends with the TeX parfillskip idiom so the last line sets naturally.
+ */
+declare function buildItems(pieces: readonly RunText[], runs: readonly RunMetrics[], opts: BuildOptions, measure: Measure): ParagraphItems;
+
+/**
  * Right-protrusion credit when a line breaks at item `b`: the materialized
  * hyphen's for width-carrying penalties, otherwise the line's LAST BOX —
  * found by walking back over unbroken penalties and glue, so the paragraph-
@@ -81,14 +90,7 @@ declare function demeritsUncapped(linePenalty: number, b: number, p: number): nu
  * `rpAt` instead, which is the same rule without the walk.
  */
 declare function breakRp(items: readonly Item[], b: number): number;
-/**
- * Flattens a paragraph's styled runs into the Knuth-Plass item stream.
- * Whitespace is collapsed; words become boxes measured whole (kerning-safe),
- * spaces become glue from the run's space spec, and break opportunities
- * (soft hyphens, hyphenator output, dashes) become penalties.
- * Ends with the TeX parfillskip idiom so the last line sets naturally.
- */
-declare function buildItems(texts: readonly RunText[], runs: readonly RunMetrics[], opts: BuildOptions, measure: Measure): ParagraphItems;
+
 /**
  * Attaches cumulative sums and the first-box index to an item stream.
  * Escape hatch for hand-built streams. Invariants the breaker relies on:

@@ -61,6 +61,9 @@ interface RunMetrics {
      * where a word starts, which a per-character lookup cannot answer.
      */
     textTransform?: "uppercase" | "lowercase";
+    /** The content language `textTransform` maps case by (see
+     * `caseTransformedText`); absent for the default mapping. */
+    textTransformLang?: string;
     /**
      * Hand-tuned protrusion table matched to this run's font (microtype's
      * per-font configs). Overrides BuildOptions.protrusion for this run;
@@ -80,11 +83,36 @@ interface RunMetrics {
      */
     familyKey?: string;
 }
-/** Fixed inline-boundary advance and the portion allowed outside the measure.
- * Both values are in px; neither participates in glyph expansion. */
+/**
+ * One side of an inline element where it meets the glyph it encloses: the
+ * element's first box (start) or last box (end). Values are px, and neither
+ * participates in glyph expansion.
+ *
+ * The advance is layout width that travels with the element's first or last
+ * fragment, CSS `box-decoration-break: slice` semantics, which is also how
+ * the DOM writer's whole-element clones fragment across lines. Whether the
+ * boundary is FIXED decides everything else:
+ *
+ * - A fixed boundary (`protrusionPx` present) has something visible at it, a
+ *   painted background or shadow, or generated content. The glyph behind it
+ *   never protrudes; `protrusionPx` hangs in its place (0 sets the boundary
+ *   flush), and the box is marked as the boundary's real end
+ *   (`Box.paintedEnd`) so renderers keep their margins outside the paint.
+ *   Boxes between the two boundaries keep ordinary character protrusion,
+ *   because an internal line slice has no decoration at its edge.
+ * - An unpainted inset (`protrusionPx` absent: padding or border with nothing
+ *   painted behind it) hangs nothing of its own. A nonzero one opening the
+ *   element still stands between its first glyph and the margin, so that
+ *   glyph does not protrude. At the close it does the same for the last
+ *   glyph, unless a fixed boundary already closed that box: the inset then
+ *   lies outside the paint and extends that boundary's hang.
+ */
 interface InlineEdge {
-    advancePx: number;
-    protrusionPx: number;
+    /** Fixed advance folded into the adjacent box's width. Absent: none. */
+    advancePx?: number;
+    /** How far the boundary may hang outside the measure. Present exactly
+     * when the boundary is fixed (see above). */
+    protrusionPx?: number;
 }
 /** A piece of paragraph text in one run, in document order. */
 interface RunText {
@@ -100,34 +128,14 @@ interface RunText {
         start: number;
         end: number;
     };
-    /** Shorthand for suppressing character protrusion at both sides of every
-     * Box produced by this piece (kept for headless callers). */
-    paintedBox?: boolean;
-    /** Side-specific forms of `paintedBox`. DOM scans use the fixed actual-edge
-     * markers below instead, so internal slices retain glyph protrusion. */
-    paintedStart?: boolean;
-    paintedEnd?: boolean;
-    /** Fixed line-start protrusion for a painted inline box, normally the
-     * distance from its border edge through its inline-start padding to the
-     * text. Unlike character codes, this value is already in px. */
-    boxStartProtrusionPx?: number;
-    /** Fixed line-end counterpart of `boxStartProtrusionPx`. Defined as 0
-     * too: presence marks the actual final box of an unpadded painted inline. */
-    boxEndProtrusionPx?: number;
     /**
-     * Inline padding+border px preceding this piece's first box / following
-     * its last box (an inline element's side extras, resolved by the reader).
-     * Folded into the adjacent box's width: the extras are layout width that
-     * travels with the element's first/last fragment — CSS
-     * `box-decoration-break: slice` semantics, which is also how the DOM
-     * writer's whole-element clones fragment across lines.
+     * The inline boundary this piece's first box opens with. When it is a
+     * whitespace-only piece, the boundary carries to the next box any later
+     * piece produces.
      */
-    padStartPx?: number;
-    padEndPx?: number;
-    /** Resolved boundaries, replacing the corresponding padding and fixed
-     * protrusion fields above. A zero protrusion still marks a real edge,
-     * suppressing character hanging there without affecting internal slices. */
     startEdge?: InlineEdge;
+    /** The inline boundary closing the last box produced so far, by this piece
+     * or (for a piece that produces none) an earlier one. */
     endEdge?: InlineEdge;
     /**
      * Set when this piece lives inside a `white-space: nowrap` inline
@@ -261,6 +269,10 @@ interface Penalty {
     cjk?: boolean;
     /** Soft-wrap boundary after a complete fixed-width separator run. */
     fixedSpace?: boolean;
+    /** Break opened by a U+200B ZERO WIDTH SPACE. The character itself stays
+     * in the box text; like the CJK breaks, the site has NO source space, so a
+     * line broken here renders a bare zero-width joint. */
+    zeroWidthSpace?: boolean;
     /** Break at an atomic object's junction (see ATOMIC_BREAK_PENALTY). Like
      * the CJK breaks, the site has NO source space, so a line broken here must
      * render a zero-width joint rather than the space a hand-built penalty in
@@ -285,9 +297,19 @@ interface ExpansionOptions {
     /** Quantization step as a fraction (0.005 → 0.5% increments). */
     step: number;
 }
+/**
+ * Splits a word into syllable pieces that join back to it. It is handed the
+ * word lowercased (Unicode's default mapping), unless it sets `foldsCase`:
+ * then it gets the word as written and does its own, language-aware, case
+ * folding, as the bundled hyphenators do.
+ */
+type Hyphenate = ((word: string) => readonly string[]) & {
+    readonly foldsCase?: boolean;
+};
 interface BuildOptions {
-    /** Splits a lowercase word into syllable pieces. Soft hyphens always win. */
-    hyphenate?: (word: string) => readonly string[];
+    /** Splits a word into syllable pieces (see `Hyphenate`). Soft hyphens
+     * always win. */
+    hyphenate?: Hyphenate;
     hyphenPenalty: number;
     /** Penalty for breaking after an explicit "-" already in the text. */
     exHyphenPenalty: number;
@@ -470,10 +492,12 @@ interface Line {
      * otherwise-overfull single painted token with protrusion disabled: it may
      * close to −2 so fixed halo padding stays inside the measure. glueRatio is
      * recomputed over the glue-only pool for ordinary saturated lines.
-     * Fil (paragraph-ending) lines keep natural letterfit on the stretch
-     * side (0 for a ragged or lastLineFit-colored ending) but equal
-     * glueRatio when the ending shrinks — the breaker priced that shrink
-     * against the pooled flex, tracking included.
+     * Fil (paragraph-ending) lines keep natural letterfit (0 for a ragged
+     * ending, and for a lastLineFit-colored one whether looser or tighter)
+     * with two exceptions: a lastLineMinWidth floor recruits letterfit
+     * stretch toward its threshold, and an over-long ending (wider than the
+     * measure at natural width) equals glueRatio — the breaker priced that
+     * shrink against the pooled flex, tracking included.
      */
     trackRatio: number;
     /** Px the first glyph protrudes into the line-START margin (left in
@@ -499,15 +523,17 @@ declare function lineWidthAt(widths: LineWidths, line: number): number;
  * measurer's length checks, so the two sides can never disagree about which
  * glyph a source character became.
  *
- * Deliberately locale-naive where the rendering engine is not (a probe under
- * lang="tr" uppercases `i` to `İ`; this maps it to `I`): it answers which
- * protrusion-table entry to look under and whether a mapping changes length,
- * never what the engine draws — widths always come from a probe carrying the
- * real property — and a miss on a locale-special glyph merely forgoes its
- * protrusion. Values other than the two supported mappings pass text through
- * unchanged.
+ * `lang` is the run's content language, which engines case-map by: under
+ * "tr" `i` uppercases to `İ`, under "el" uppercase drops the tonos, and
+ * under "lt" lowercase can add a dot, which changes the length. Without it,
+ * or when the JavaScript engine rejects it as a locale, the default mapping
+ * applies, as it does in the browser for a language with no rules of its
+ * own. It answers which protrusion-table entry to look under and whether a
+ * mapping changes length, never what the engine draws: widths always come
+ * from a probe carrying the real property and language. Values other than
+ * the two supported mappings pass text through unchanged.
  */
-declare function caseTransformedText(text: string, transform: string | undefined): string;
+declare function caseTransformedText(text: string, transform: string | undefined, lang?: string | null): string;
 
 /**
  * CJK (Japanese-first) line-breaking support: script detection, grapheme
@@ -670,4 +696,4 @@ declare function composeProtrusion(base: ProtrusionTable, user: ProtrusionTable 
  */
 declare function fontProtrusion(familyList: string): ProtrusionTable | undefined;
 
-export { type BuildOptions as B, CJK_CHAR as C, type ExpansionOptions as E, type Glue as G, type HangingPunctuationMode as H, type Item as I, type LineWidths as L, type Measure as M, type ParagraphItems as P, type RunText as R, type TrackingOptions as T, type RunMetrics as a, type BreakOptions as b, type BreakResult as c, type Line as d, type Box as e, type GlueSpec as f, type InlineEdge as g, ItemType as h, type Penalty as i, type ProtrusionCodes as j, type ProtrusionTable as k, caseTransformedText as l, cjkBreakAllowed as m, composeProtrusion as n, defaultBreakOptions as o, defaultBuildOptions as p, fontProtrusion as q, graphemes as r, hangingCharacters as s, hangingPunctuation as t, kinsokuNotAtLineEnd as u, kinsokuNotAtLineStart as v, latinProtrusion as w, lineWidthAt as x, protrusionCodes as y };
+export { type BuildOptions as B, CJK_CHAR as C, type ExpansionOptions as E, type Glue as G, type HangingPunctuationMode as H, type Item as I, type LineWidths as L, type Measure as M, type ParagraphItems as P, type RunText as R, type TrackingOptions as T, type RunMetrics as a, type BreakOptions as b, type BreakResult as c, type Line as d, type Box as e, type GlueSpec as f, type Hyphenate as g, type InlineEdge as h, ItemType as i, type Penalty as j, type ProtrusionCodes as k, type ProtrusionTable as l, caseTransformedText as m, cjkBreakAllowed as n, composeProtrusion as o, defaultBreakOptions as p, defaultBuildOptions as q, fontProtrusion as r, graphemes as s, hangingCharacters as t, hangingPunctuation as u, kinsokuNotAtLineEnd as v, kinsokuNotAtLineStart as w, latinProtrusion as x, lineWidthAt as y, protrusionCodes as z };
